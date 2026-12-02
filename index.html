@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="tr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#050b16">
+<title>JARVIS</title>
+<style>
+:root{--bg:#050b16;--panel:#0a1626;--line:#16324d;--cy:#35e0ff;--gr:#3dffa0;--am:#ffb43a;--vi:#8a7bff;--tx:#dff6ff;--dim:#6f8fa6}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(120% 70% at 50% 0,#0b2440 0,var(--bg) 60%);color:var(--tx);font:15px/1.4 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow:hidden}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px}
+h1{margin:0;font-size:17px;letter-spacing:.22em;font-weight:700;color:var(--cy);text-shadow:0 0 12px var(--cy)}
+#chip{font-size:12px;padding:4px 10px;border:1px solid var(--gr);color:var(--gr);border-radius:99px;box-shadow:0 0 10px #3dffa044}
+#chip.off{border-color:var(--am);color:var(--am);box-shadow:0 0 10px #ffb43a44}
+#stage{display:flex;flex-direction:column;align-items:center;gap:4px}
+canvas{display:block}
+#status{font-size:13px;color:var(--dim);min-height:18px;text-align:center;padding:0 16px}
+#gauges{display:flex;justify-content:center;gap:14px;padding:6px 12px}
+.g{width:84px;text-align:center;font-size:11px;color:var(--dim)}
+.g svg{width:64px;height:64px;transform:rotate(-90deg)}
+.g circle{fill:none;stroke-width:6;stroke-linecap:round}
+.g .bg{stroke:var(--line)}
+.g .fg{stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .8s;filter:drop-shadow(0 0 4px currentColor)}
+.g b{display:block;color:var(--tx);font-size:13px;margin-top:-2px}
+#cpu{color:var(--cy)}#ram{color:var(--am)}#sto{color:var(--gr)}
+#model{margin:4px 14px;padding:10px 12px;border:1px solid var(--vi);border-radius:14px;background:#0d1230aa;display:flex;gap:8px;align-items:center;box-shadow:0 0 14px #8a7bff33}
+#model span{flex:1;font-size:13px}
+select,button,input{font:inherit;color:var(--tx)}
+select{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px}
+.btn{background:var(--vi);border:0;border-radius:10px;padding:7px 12px;color:#fff;font-weight:600}
+#log{flex:1;overflow-y:auto;margin:6px 14px;padding:8px 2px;display:flex;flex-direction:column;gap:6px;min-height:80px}
+.m{padding:8px 12px;border-radius:14px;max-width:88%;white-space:pre-wrap}
+.me{align-self:flex-end;background:#10304d;border:1px solid var(--line)}
+.ai{align-self:flex-start;background:var(--panel);border:1px solid var(--cy);box-shadow:0 0 10px #35e0ff22}
+.sys{align-self:center;color:var(--dim);font-size:12px}
+#bar{display:flex;gap:8px;padding:8px 14px 12px}
+#txt{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:11px 16px;outline:0}
+#txt:focus-visible,.btn:focus-visible,#mic:focus-visible{outline:2px solid var(--cy)}
+#mic{width:46px;height:46px;border-radius:50%;border:1px solid var(--gr);background:var(--panel);color:var(--gr);font-size:20px}
+#mic.on{background:var(--gr);color:#031;box-shadow:0 0 18px var(--gr)}
+@media(prefers-reduced-motion:reduce){.g .fg{transition:none}}
+</style></head><body>
+<header><h1>JARVIS</h1><div id="chip" class="off">hazırlanıyor</div></header>
+<div id="stage"><canvas id="orb"></canvas><div id="status">Cihaz taranıyor…</div></div>
+<div id="gauges">
+ <div class="g" id="cpu"><svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15" pathLength="100"/><circle class="fg" cx="18" cy="18" r="15" pathLength="100"/></svg><b>–</b>İşlemci</div>
+ <div class="g" id="ram"><svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15" pathLength="100"/><circle class="fg" cx="18" cy="18" r="15" pathLength="100"/></svg><b>–</b>Bellek</div>
+ <div class="g" id="sto"><svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15" pathLength="100"/><circle class="fg" cx="18" cy="18" r="15" pathLength="100"/></svg><b>–</b>Depolama</div>
+</div>
+<div id="model"><span id="mtext">Model seçiliyor…</span><select id="msel" aria-label="Model"></select><button class="btn" id="mload">Yükle</button></div>
+<div id="log" aria-live="polite"></div>
+<div id="bar"><button id="mic" aria-label="Konuş">🎙</button><input id="txt" placeholder="Yaz veya konuş…" enterkeyhint="send" autocomplete="off"></div>
+
+<script type="module">
+const $=s=>document.querySelector(s);
+const S={mode:'idle',level:0,engine:null,ready:false};
+const MODELS=[
+ {id:'Qwen3-0.6B-q4f16_1-MLC',n:'Qwen3 0.6B',gb:'≈0,5 GB'},
+ {id:'Qwen3-1.7B-q4f16_1-MLC',n:'Qwen3 1.7B',gb:'≈1,2 GB'},
+ {id:'Qwen3-4B-q4f16_1-MLC',n:'Qwen3 4B',gb:'≈2,7 GB'}];
+const status=t=>$('#status').textContent=t;
+const setMode=m=>S.mode=m;
+
+/* ---------- Kalıcı hafıza (IndexedDB) ---------- */
+const db=new Promise((res,rej)=>{const r=indexedDB.open('jarvis',1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore('msgs',{autoIncrement:true});r.result.createObjectStore('notes',{autoIncrement:true})};
+ r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=async(s,m,f)=>{const d=await db;return new Promise((res,rej)=>{const t=d.transaction(s,m),o=f(t.objectStore(s));t.oncomplete=()=>res(o&&o.result);t.onerror=()=>rej(t.error)})};
+const add=(s,v)=>tx(s,'readwrite',o=>o.add(v));
+const all=s=>tx(s,'readonly',o=>o.getAll());
+
+/* ---------- Sohbet kaydı ---------- */
+function log(k,t){const d=document.createElement('div');d.className='m '+k;d.textContent=t;$('#log').append(d);d.scrollIntoView({block:'end'});return d}
+
+/* ---------- Ses çıkışı ---------- */
+function speak(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='tr-TR';
+ const v=speechSynthesis.getVoices().find(v=>v.lang.startsWith('tr'));if(v)u.voice=v;
+ u.onstart=()=>setMode('speak');u.onend=u.onerror=()=>setMode('idle');speechSynthesis.speak(u)}catch{setMode('idle')}}
+
+/* ---------- Enerji halkası ---------- */
+const cv=$('#orb'),cx=cv.getContext('2d');
+function size(){const s=Math.min(innerWidth*.74,innerHeight*.34,320),d=devicePixelRatio||1;cv.style.width=cv.style.height=s+'px';cv.width=cv.height=s*d}
+size();addEventListener('resize',size);
+let t=0,sm=0;
+function draw(){t+=.016;const W=cv.width,c=W/2;
+ const tg=S.mode==='listen'?S.level:S.mode==='speak'?.35+.25*Math.sin(t*9):S.mode==='think'?.2+.1*Math.sin(t*4):.06+.03*Math.sin(t*1.5);
+ sm+=(tg-sm)*.15;cx.clearRect(0,0,W,W);
+ const col={idle:'53,224,255',listen:'61,255,160',think:'138,123,255',speak:'255,180,58'}[S.mode];
+ const g=cx.createRadialGradient(c,c,0,c,c,W*.34);g.addColorStop(0,`rgba(${col},.9)`);g.addColorStop(.45,`rgba(${col},${.2+sm*.3})`);g.addColorStop(1,`rgba(${col},0)`);
+ cx.fillStyle=g;cx.beginPath();cx.arc(c,c,W*.34,0,7);cx.fill();
+ for(let i=0;i<4;i++){const r=W*(.2+i*.07)*(1+sm*.1*(i+1)/4);
+  cx.strokeStyle=`rgba(${col},${.8-i*.17})`;cx.lineWidth=W*.006;cx.setLineDash([W*(.05+i*.02),W*.03]);
+  cx.lineDashOffset=-t*W*.05*(i%2?-1:1)*(1+i*.4);cx.beginPath();cx.arc(c,c,r,0,7);cx.stroke()}
+ cx.setLineDash([]);cx.lineWidth=W*.005;cx.strokeStyle=`rgba(${col},.95)`;cx.beginPath();
+ for(let a=0;a<=128;a++){const th=a/128*6.2832,r=W*.15+Math.sin(th*8+t*3)*W*.03*sm*2.5+Math.sin(th*3-t*2)*W*.015*sm*2.5;
+  a?cx.lineTo(c+Math.cos(th)*r,c+Math.sin(th)*r):cx.moveTo(c+Math.cos(th)*r,c+Math.sin(th)*r)}
+ cx.stroke();requestAnimationFrame(draw)}
+draw();
+
+/* ---------- Canlı göstergeler ---------- */
+function ring(id,f,label){const g=$('#'+id);g.querySelector('.fg').style.strokeDashoffset=100*(1-Math.max(0,Math.min(1,f)));g.querySelector('b').textContent=label}
+let ft=16.7,last=performance.now();
+(function loop(n){ft+=((n-last)-ft)*.05;last=n;requestAnimationFrame(loop)})(last);
+async function gauges(){
+ const cores=navigator.hardwareConcurrency||0;
+ ring('cpu',(ft-16.7)/16.7+.08,cores?cores+' çekirdek':'–');
+ const pm=performance.memory,dm=navigator.deviceMemory;
+ if(pm)ring('ram',pm.usedJSHeapSize/pm.jsHeapSizeLimit,Math.round(pm.usedJSHeapSize/1048576)+' MB');
+ else if(dm)ring('ram',.3,'≥'+dm+' GB');else ring('ram',0,'bilinmiyor');
+ try{const e=await navigator.storage.estimate();ring('sto',e.usage/e.quota,(e.usage/1e9).toFixed(1)+'/'+(e.quota/1e9).toFixed(0)+' GB')}catch{ring('sto',0,'–')}}
+setInterval(gauges,2000);gauges();
+
+/* ---------- Cihaz analizi + model seçimi ---------- */
+const sel=$('#msel');MODELS.forEach((m,i)=>sel.add(new Option(m.n+' ('+m.gb+')',i)));
+async function pick(){
+ const dm=navigator.deviceMemory;let i=0,why='iPhone Safari bellek bilgisi vermiyor, güvenli model seçildi';
+ if(dm){i=dm>=8?2:dm>=4?1:0;why=dm+' GB bellek algılandı'}
+ try{const e=await navigator.storage.estimate();if(e.quota-e.usage<1.5e9){i=0;why='boş alan az, en küçük model seçildi'}}catch{}
+ sel.value=i;$('#mtext').textContent=why;
+ if(!navigator.gpu){status('Bu Safari WebGPU desteklemiyor (iOS 26+ gerekir). Komutlar çalışır, yapay zekâ sohbeti çalışmaz.');$('#mload').disabled=true}
+ else status('Hazır. Modeli yükleyip başlayabilirsin.')}
+pick();
+
+async function loadModel(){
+ const m=MODELS[sel.value];$('#mload').disabled=true;
+ try{const w=await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.79/+esm');
+  S.engine=await w.CreateMLCEngine(m.id,{initProgressCallback:p=>status((p.text||'').slice(0,70)+' %'+Math.round((p.progress||0)*100))});
+  S.ready=true;$('#chip').textContent='model hazır';$('#chip').classList.remove('off');status(m.n+' hazır. Konuşabilirsin.');$('#model').style.display='none'}
+ catch(e){status('Model yüklenemedi: '+e.message+' Daha küçük bir model dene.');$('#mload').disabled=false}}
+$('#mload').onclick=loadModel;
+
+/* ---------- Yerel komutlar ---------- */
+const reminders=[];
+function fire(txt){const m='Hatırlatma: '+txt;log('ai',m);speak(m);try{new Notification('JARVIS',{body:txt})}catch{}}
+async function intent(raw){
+ const l=raw.toLocaleLowerCase('tr');
+ let m=l.match(/(\d+)\s*(saniye|sn|dakika|dk|saat)/);
+ if(l.includes('hatırlat')&&m){
+  const ms=+m[1]*(m[2]==='saat'?36e5:(m[2]==='saniye'||m[2]==='sn')?1e3:6e4);
+  const what=raw.replace(new RegExp(m[0],'i'),'').replace(/sonra|hatırlat\S*|bana|beni/gi,'').trim()||'Zamanı geldi';
+  try{Notification.requestPermission()}catch{}
+  setTimeout(()=>fire(what),ms);return `Tamam, ${m[1]} ${m[2]} sonra hatırlatacağım: ${what}. Uygulama açık kalmalı.`}
+ if((m=l.match(/^not( al)?[:,]?\s+(.+)/))){await add('notes',{t:raw.slice(raw.search(/\s/)+1).replace(/^al[:,]?\s*/i,''),d:Date.now()});return 'Not kaydedildi.'}
+ if(/notlar[ıi]m|notlar[ıi] (oku|göster)/.test(l)){const n=await all('notes');return n.length?n.slice(-8).map((x,i)=>(i+1)+'. '+x.t).join('\n'):'Kayıtlı notun yok.'}
+ if(/saat kaç/.test(l))return new Date().toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})+' oldu.';
+ if(/sistem|depolama|bellek|işlemci/.test(l)){let s='Çekirdek: '+(navigator.hardwareConcurrency||'?');
+  try{const e=await navigator.storage.estimate();s+=`, depolama: ${(e.usage/1e9).toFixed(1)} / ${(e.quota/1e9).toFixed(0)} GB`}catch{}
+  return s+'. Pil ve gerçek RAM bilgisini Safari paylaşmıyor.'}
+ return null}
+
+/* ---------- Sohbet ---------- */
+const clean=s=>s.replace(/<think>[\s\S]*?(<\/think>|$)/g,'').trim();
+async function handle(text){
+ log('me',text);await add('msgs',{r:'user',c:text});
+ const loc=await intent(text);
+ if(loc){log('ai',loc);add('msgs',{r:'assistant',c:loc});speak(loc);return}
+ if(!S.ready){const m='Yapay zekâ modeli henüz yüklenmedi. Yukarıdan modeli yükle.';log('sys',m);setMode('idle');return}
+ setMode('think');
+ const hist=(await all('msgs')).slice(-12).map(m=>({role:m.r,content:m.c}));
+ const notes=(await all('notes')).slice(-5).map(n=>n.t).join('; ');
+ const msgs=[{role:'system',content:'Sen JARVIS adında, kısa ve net konuşan bir Türkçe asistansın. En fazla 3 cümle yaz. /no_think'+(notes?' Kullanıcının notları: '+notes:'')},...hist];
+ const el=log('ai','…');let out='';
+ try{const st=await S.engine.chat.completions.create({messages:msgs,stream:true,max_tokens:300,temperature:.6});
+  for await(const ch of st){out+=ch.choices[0]?.delta?.content||'';el.textContent=clean(out)||'…'}
+  out=clean(out);await add('msgs',{r:'assistant',c:out});speak(out)}
+ catch(e){el.textContent='Hata: '+e.message;setMode('idle')}}
+
+$('#txt').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.value.trim()){const v=e.target.value.trim();e.target.value='';handle(v)}});
+
+/* ---------- Whisper (çevrimdışı Türkçe ses tanıma) ---------- */
+let asr,rec,chunks,stopMeter,stream;
+function meter(s){const ac=new AudioContext(),an=ac.createAnalyser();an.fftSize=256;ac.createMediaStreamSource(s).connect(an);
+ const b=new Uint8Array(128),id=setInterval(()=>{an.getByteTimeDomainData(b);let x=0;for(const v of b)x+=(v-128)**2;S.level=Math.min(1,Math.sqrt(x/128)/35)},50);
+ return()=>{clearInterval(id);ac.close()}}
+async function transcribe(blob){
+ if(!asr){status('Whisper indiriliyor (ilk seferde)…');
+  const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3');
+  asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-base',{progress_callback:p=>p.progress&&status('Whisper %'+Math.round(p.progress))})}
+ const buf=await new AudioContext().decodeAudioData(await blob.arrayBuffer());
+ const oc=new OfflineAudioContext(1,Math.ceil(buf.duration*16000),16000),src=oc.createBufferSource();
+ src.buffer=buf;src.connect(oc.destination);src.start();
+ const out=await oc.startRendering();
+ const r=await asr(out.getChannelData(0),{language:'turkish',task:'transcribe'});return r.text.trim()}
+$('#mic').onclick=async()=>{
+ if(rec&&rec.state==='recording'){rec.stop();return}
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+ catch{log('sys','Mikrofon izni yok. Ayarlar > Safari > Mikrofon bölümünden izin ver.');return}
+ chunks=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>chunks.push(e.data);
+ stopMeter=meter(stream);setMode('listen');$('#mic').classList.add('on');status('Dinliyorum… bitirmek için tekrar dokun');
+ rec.onstop=async()=>{stopMeter();stream.getTracks().forEach(x=>x.stop());$('#mic').classList.remove('on');setMode('think');status('Çözümleniyor…');
+  try{const txt=await transcribe(new Blob(chunks,{type:rec.mimeType}));status('');txt?handle(txt):setMode('idle')}
+  catch(e){log('sys','Ses tanıma hatası: '+e.message);setMode('idle')}};
+ rec.start()};
+
+/* ---------- Önceki konuşmayı geri yükle ---------- */
+all('msgs').then(a=>a.slice(-6).forEach(m=>log(m.r==='user'?'me':'ai',m.c)));
+</script></body></html>
